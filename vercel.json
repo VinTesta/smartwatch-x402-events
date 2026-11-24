@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/", "destination": "/api" },
-    { "source": "/invoice", "destination": "/api/invoice" }
+    { "source": "/invoice", "destination": "/api/invoice" },
+    { "source": "/validate", "destination": "/api/validate" }
   ]
 }
