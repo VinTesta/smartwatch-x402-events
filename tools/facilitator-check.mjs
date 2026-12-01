@@ -1,38 +1,38 @@
-// Confere o formato do pagamento contra o facilitator REAL (só /verify; nada é liquidado).
+// Confere o formato do pagamento contra o facilitator PRÓPRIO (lógica oficial do @x402/evm) e a
+// Ethereum Sepolia REAL, só com /verify: nada é liquidado e nenhum gás é gasto (a verificação
+// simula o transferWithAuthorization no contrato do USDT).
 //
-// Usa uma carteira aleatória, sem fundos: se tudo estiver certo (formato x402 v2, domínio,
-// assinatura, destinatário, valor, janela), a única recusa possível é a de saldo. Uma assinatura
-// adulterada tem de dar outro motivo, o que mostra que o facilitator chegou a conferir a assinatura.
+//   1. carteira do relógio (PAYER_PRIVATE_KEY, com USDT): esperado isValid = true
+//   2. carteira aleatória, sem USDT: esperado insufficient_balance (todo o resto passou)
+//   3. assinatura adulterada: esperado invalid_signature
 //
-// Uso: node tools/facilitator-check.mjs [url-do-facilitator]
+// Uso (na pasta invoice-server/, com o .env da raiz):
+//   node --env-file=../.env tools/facilitator-check.mjs
 import { createRequire } from "node:module";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 
 const require = createRequire(import.meta.url);
 const { createInvoice, publicInvoice } = require("../lib/invoices.js");
-const { createFacilitatorClient, DEFAULT_FACILITATOR_URL } = require("../lib/facilitator.js");
+const { createLocalFacilitator } = require("../lib/local-facilitator.js");
+const { DEFAULT_RPC_URL } = require("../lib/chain.js");
 const { DOMAIN, TYPES } = require("../lib/invoice.js");
 
-const url = process.argv[2] || DEFAULT_FACILITATOR_URL;
-const facilitator = createFacilitatorClient({ url });
+const rpcUrl = process.env.RPC_URL || DEFAULT_RPC_URL;
+// /verify não escreve na chain: qualquer chave serve para montar o facilitator.
+const facilitator = createLocalFacilitator({ privateKey: process.env.FACILITATOR_PRIVATE_KEY || generatePrivateKey(), rpcUrl });
+const payTo = process.env.PAY_TO || privateKeyToAccount(generatePrivateKey()).address;
 
-const payer = privateKeyToAccount(generatePrivateKey());
-const payTo = privateKeyToAccount(generatePrivateKey()).address;
-const invoice = publicInvoice(
-  createInvoice(
-    { payer: payer.address, payTo, amount: "10000", description: "teste de formato", ttlSeconds: 3600 },
-    { maxTimeoutSeconds: 120 }
-  )
-);
-const requirements = invoice.paymentRequirements;
-
-async function payloadFor(tamperSignature) {
+async function attempt(label, payer, { tamper } = {}) {
+  const invoice = publicInvoice(
+    createInvoice({ payer: payer.address, payTo, amount: "10000", description: "teste de formato", ttlSeconds: 3600 }, { maxTimeoutSeconds: 120 })
+  );
+  const r = invoice.paymentRequirements;
   const authorization = {
     from: payer.address.toLowerCase(), // como o relógio manda
-    to: requirements.payTo,
-    value: requirements.amount,
+    to: r.payTo,
+    value: r.amount,
     validAfter: "0",
-    validBefore: String(Math.floor(Date.now() / 1000) + requirements.maxTimeoutSeconds),
+    validBefore: String(Math.floor(Date.now() / 1000) + r.maxTimeoutSeconds),
     nonce: invoice.id,
   };
   let signature = await payer.signTypedData({
@@ -41,17 +41,24 @@ async function payloadFor(tamperSignature) {
     primaryType: "TransferWithAuthorization",
     message: { ...authorization, value: BigInt(authorization.value), validAfter: 0n, validBefore: BigInt(authorization.validBefore) },
   });
-  if (tamperSignature) signature = signature.slice(0, 10) + (signature[10] === "0" ? "1" : "0") + signature.slice(11);
-  return { x402Version: 2, accepted: requirements, payload: { authorization, signature } };
+  if (tamper) signature = signature.slice(0, 10) + (signature[10] === "0" ? "1" : "0") + signature.slice(11);
+  const out = await facilitator.verify({ x402Version: 2, accepted: r, payload: { authorization, signature } }, r);
+  console.log(`${label.padEnd(36)} -> ${JSON.stringify({ isValid: out.isValid, invalidReason: out.invalidReason })}`);
+  return out;
 }
 
-console.log("facilitator:", url);
-const good = await facilitator.verify(await payloadFor(false), requirements);
-console.log("pagamento correto, carteira sem fundos ->", JSON.stringify(good));
-const bad = await facilitator.verify(await payloadFor(true), requirements);
-console.log("assinatura adulterada                 ->", JSON.stringify(bad));
+console.log(`rede eip155:${DOMAIN.chainId} via ${rpcUrl}; token ${DOMAIN.verifyingContract}`);
+let ok = true;
+if (process.env.PAYER_PRIVATE_KEY) {
+  const funded = await attempt("carteira do relógio (com USDT)", privateKeyToAccount(process.env.PAYER_PRIVATE_KEY));
+  ok &&= funded.isValid === true;
+} else {
+  console.log("(sem PAYER_PRIVATE_KEY: pulando o caso com saldo)");
+}
+const empty = await attempt("carteira aleatória (sem USDT)", privateKeyToAccount(generatePrivateKey()));
+ok &&= empty.isValid === false && /insufficient_balance/.test(empty.invalidReason || "");
+const bad = await attempt("assinatura adulterada", privateKeyToAccount(generatePrivateKey()), { tamper: true });
+ok &&= bad.isValid === false && bad.invalidReason !== empty.invalidReason;
 
-const okFormat = good.isValid === false && /insufficient_balance/.test(good.invalidReason || "");
-const sigChecked = bad.isValid === false && bad.invalidReason !== good.invalidReason;
-console.log(okFormat && sigChecked ? "OK: formato aceito; só falta saldo" : "ATENÇÃO: resultado inesperado");
-process.exit(okFormat && sigChecked ? 0 : 1);
+console.log(ok ? "OK: formato e assinatura aceitos pela lógica oficial contra o contrato real" : "ATENÇÃO: resultado inesperado");
+process.exit(ok ? 0 : 1);

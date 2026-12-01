@@ -1,8 +1,8 @@
-// Apoio dos testes: servidor em processo, USDC falso e facilitator OFICIAL do x402 rodando local.
+// Apoio dos testes: servidor em processo, token EIP-3009 falso e facilitator OFICIAL do x402 rodando local.
 //
 // O facilitator é o ExactEvmScheme do @x402/evm (a mesma lógica do facilitator público): confere
 // assinatura (viem), destinatário, valor, janela de tempo, esquema, rede e domínio. Só a
-// blockchain é falsa (saldo, nonce usado, transferWithAuthorization), para não gastar USDC nem
+// blockchain é falsa (saldo, nonce usado, transferWithAuthorization), para não gastar token nem
 // depender de rede.
 const crypto = require("node:crypto");
 const { verifyTypedData, getAddress } = require("viem");
@@ -21,7 +21,7 @@ function randomHash() {
   return "0x" + crypto.randomBytes(32).toString("hex");
 }
 
-/** USDC falso: nonces usados, transferências e um signer de facilitator para o ExactEvmScheme. */
+/** Token EIP-3009 falso: nonces usados, transferências e um signer de facilitator para o ExactEvmScheme. */
 function createFakeUsdc() {
   const asset = getAddress(DOMAIN.verifyingContract);
   const used = new Map(); // "from:nonce" -> hash da transação

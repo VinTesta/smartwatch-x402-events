@@ -32,7 +32,7 @@ test("POST /invoice", async (t) => {
     assert.equal(inv.status, "pending");
     assert.equal(inv.payer, payer); // normalizado com checksum
     assert.equal(inv.payTo, payTo);
-    assert.equal(inv.network, "eip155:84532");
+    assert.equal(inv.network, `eip155:${DOMAIN.chainId}`);
     // O id é recalculável a partir dos campos + salt.
     const createdAt = Date.parse(inv.createdAt) / 1000;
     assert.equal(
@@ -43,12 +43,12 @@ test("POST /invoice", async (t) => {
     assert.ok(PaymentRequirementsV2Schema.safeParse(inv.paymentRequirements).success);
     assert.deepEqual(inv.paymentRequirements, {
       scheme: "exact",
-      network: "eip155:84532",
+      network: `eip155:${DOMAIN.chainId}`,
       asset: getAddress(DOMAIN.verifyingContract),
       amount: "10000",
       payTo,
       maxTimeoutSeconds: 120,
-      extra: { name: "USDC", version: "2" },
+      extra: { name: DOMAIN.name, version: DOMAIN.version },
     });
     assert.equal(body.notification.sent, true);
     assert.equal(srv.notifier.sent.at(-1).id, inv.id);

@@ -3,25 +3,25 @@
 //   -> assina a autorização EIP-3009 -> POST com PAYMENT-SIGNATURE -> 200 + transação
 // Serve para provar servidor + facilitator + Base Sepolia antes de envolver o relógio.
 //
-// A carteira precisa de USDC de teste na Base Sepolia (faucet da Circle); gás não, quem paga é o
-// facilitator. A chave vem do ambiente para não ficar no histórico do shell:
+// A carteira precisa de USDT (contracts/USDT.sol) na Ethereum Sepolia; gás não, quem paga é o
+// facilitator. Chaves e URL vêm do ambiente (o .env da raiz) para não ficarem no histórico do shell:
+//   PAYER_PRIVATE_KEY, MERCHANT_API_KEY, SERVER_URL (os argumentos têm prioridade)
 //
-//   PAYER_PRIVATE_KEY=0x... node tools/pay.mjs --server https://<projeto>.vercel.app \
-//     --api-key <MERCHANT_API_KEY> --pay-to 0x... [--amount 10000] [--description "teste"]
+//   node --env-file=../.env tools/pay.mjs [--server URL] [--api-key KEY] [--pay-to 0x..] [--amount 10000]
 import { parseArgs } from "node:util";
 import { privateKeyToAccount } from "viem/accounts";
 
 const { values: args } = parseArgs({
   options: {
-    server: { type: "string" },
-    "api-key": { type: "string" },
+    server: { type: "string", default: process.env.SERVER_URL },
+    "api-key": { type: "string", default: process.env.MERCHANT_API_KEY },
     "pay-to": { type: "string" },
     amount: { type: "string", default: "10000" },
     description: { type: "string", default: "Pagamento de teste (tools/pay.mjs)" },
   },
 });
 if (!args.server || !args["api-key"] || !process.env.PAYER_PRIVATE_KEY) {
-  console.error("uso: PAYER_PRIVATE_KEY=0x... node tools/pay.mjs --server URL --api-key KEY [--pay-to 0x..] [--amount 10000]");
+  console.error("uso: node --env-file=../.env tools/pay.mjs [--server URL] [--api-key KEY] [--pay-to 0x..] [--amount 10000]\n(precisa de PAYER_PRIVATE_KEY, MERCHANT_API_KEY e SERVER_URL no ambiente ou nos argumentos)");
   process.exit(2);
 }
 const base = args.server.replace(/\/+$/, "");
@@ -105,4 +105,4 @@ if (res.status !== 200) {
 }
 const receipt = unb64(res.headers.get("payment-response"));
 console.log("PAYMENT-RESPONSE:", JSON.stringify(receipt));
-console.log("transação: https://sepolia.basescan.org/tx/" + receipt.transaction);
+console.log("transação: https://sepolia.etherscan.io/tx/" + receipt.transaction);

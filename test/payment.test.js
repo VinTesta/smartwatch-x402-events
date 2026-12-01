@@ -177,7 +177,7 @@ test("facilitator recusa ou falha", async (t) => {
       success: false,
       errorReason: "invalid_exact_evm_transaction_failed",
       transaction: "",
-      network: "eip155:84532",
+      network: "eip155:11155111",
     });
     const inv = await newInvoice();
     const { res, body } = await pay(srv.base, inv.id, await buildPayment(wallet.account, inv));

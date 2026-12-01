@@ -10,7 +10,7 @@ test("facilitator HTTP: mesmo corpo do cliente oficial; recusa com status != 200
   const fetchImpl = async (url, init) => {
     calls.push({ url, body: JSON.parse(init.body) });
     if (url.endsWith("/verify")) return new Response(JSON.stringify({ isValid: false, invalidReason: "x" }), { status: 400 });
-    return new Response(JSON.stringify({ success: true, transaction: "0xabc", network: "eip155:84532" }), { status: 200 });
+    return new Response(JSON.stringify({ success: true, transaction: "0xabc", network: "eip155:11155111" }), { status: 200 });
   };
   const client = createFacilitatorClient({ url: "https://f.example/facilitator/", fetchImpl });
   const payload = { x402Version: 2, accepted: {}, payload: {} };
@@ -45,9 +45,9 @@ test("ntfy: publica em JSON (UTF-8), sem endereço nem id no texto; sem tópico 
   assert.deepEqual(await notifier.invoiceCreated(inv), { sent: true });
   assert.equal(sent[0].url, "https://ntfy.sh/");
   assert.equal(sent[0].body.topic, "topico-secreto");
-  assert.equal(sent[0].body.message, "0.01 USDC · Café");
+  assert.equal(sent[0].body.message, "0.01 USDT · Café");
   assert.ok(!JSON.stringify(sent[0].body).includes("0x"));
-  assert.equal(notificationText({ amount: "1500000", description: "" }), "1.5 USDC");
+  assert.equal(notificationText({ amount: "1500000", description: "" }), "1.5 USDT");
 
   const off = createNotifier({});
   assert.equal((await off.invoiceCreated(inv)).sent, false);
