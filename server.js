@@ -16,6 +16,7 @@ function createServer(app = getDefaultApp()) {
     const payment = path.match(PAYMENT_PATH);
     if (payment) return app.handlePayment(req, res, payment[1]);
     if (path === "/validate") return validate(req, res);
+    if (path === "/health") return app.handleHealth(req, res);
     return phase1(req, res);
   });
 }

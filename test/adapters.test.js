@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const { createFacilitatorClient, FacilitatorError } = require("../lib/facilitator.js");
 const { createNotifier, notificationText } = require("../lib/notify.js");
 const { paymentIdFrom } = require("../lib/app.js");
+const { storeFromEnv } = require("../lib/store.js");
+const { startTestServer } = require("./helpers.js");
 
 test("facilitator HTTP: mesmo corpo do cliente oficial; recusa com status != 200 ainda é resposta", async () => {
   const calls = [];
@@ -66,4 +68,25 @@ test("id da rota de pagamento: rewrite da Vercel (req.query), caminho ou ?id=", 
   assert.equal(paymentIdFrom({ query: { id }, url: "/api/invoice-payment" }), id);
   assert.equal(paymentIdFrom({ url: `/invoice/${id}/payment/` }), id);
   assert.equal(paymentIdFrom({ url: `/api/invoice-payment?id=${id}` }), id);
+});
+
+test("Upstash: aceita os nomes com prefixo que a integração da Vercel cria", () => {
+  assert.equal(storeFromEnv({}).kind, "memory");
+  assert.equal(storeFromEnv({ KV_REST_API_URL: "https://a.upstash.io", KV_REST_API_TOKEN: "t" }).kind, "upstash");
+  assert.equal(storeFromEnv({ STORAGE_KV_REST_API_URL: "https://a.upstash.io", STORAGE_KV_REST_API_TOKEN: "t" }).kind, "upstash");
+  assert.equal(storeFromEnv({ UPSTASH_REDIS_REST_URL: "https://a.upstash.io", UPSTASH_REDIS_REST_TOKEN: "t" }).kind, "upstash");
+  // só o token de leitura não serve
+  assert.equal(storeFromEnv({ KV_REST_API_URL: "https://a.upstash.io", KV_REST_API_READ_ONLY_TOKEN: "t" }).kind, "memory");
+});
+
+test("GET /health: configuração sem segredos", async (t) => {
+  const srv = await startTestServer();
+  t.after(srv.close);
+  const res = await fetch(srv.base + "/health");
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.store, "memory");
+  assert.equal(body.merchantKeyConfigured, true);
+  assert.equal(body.network, "eip155:11155111");
+  assert.ok(!JSON.stringify(body).includes("chave-de-teste-do-lojista"), "não expõe a chave do lojista");
 });
