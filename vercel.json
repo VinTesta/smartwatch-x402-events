@@ -8,6 +8,10 @@
       "destination": "/api"
     },
     {
+      "source": "/:path*/",
+      "destination": "/api/nest?__path=:path*"
+    },
+    {
       "source": "/:path*",
       "destination": "/api/nest?__path=:path*"
     }
