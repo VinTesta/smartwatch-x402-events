@@ -12,19 +12,21 @@ import { createRequire } from "node:module";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 
 const require = createRequire(import.meta.url);
-const { createInvoice, publicInvoice } = require("../lib/invoices.js");
-const { createLocalFacilitator } = require("../lib/local-facilitator.js");
-const { DEFAULT_RPC_URL } = require("../lib/chain.js");
-const { DOMAIN, TYPES } = require("../lib/invoice.js");
+// Módulos compilados do servidor (rode `npm run build` antes).
+const { createInvoice, publicInvoice } = require("../dist/invoices/invoice.model");
+const { LocalFacilitator } = require("../dist/facilitator/local.facilitator");
+const { DEFAULT_RPC_URL } = require("../dist/config/app-config");
+const { DOMAIN, TYPES } = require("../dist/token/token");
 
 const rpcUrl = process.env.RPC_URL || DEFAULT_RPC_URL;
 // /verify não escreve na chain: qualquer chave serve para montar o facilitator.
-const facilitator = createLocalFacilitator({ privateKey: process.env.FACILITATOR_PRIVATE_KEY || generatePrivateKey(), rpcUrl });
+const facilitator = new LocalFacilitator(process.env.FACILITATOR_PRIVATE_KEY || generatePrivateKey(), rpcUrl);
 const payTo = process.env.PAY_TO || privateKeyToAccount(generatePrivateKey()).address;
 
 async function attempt(label, payer, { tamper } = {}) {
   const invoice = publicInvoice(
-    createInvoice({ payer: payer.address, payTo, amount: "10000", description: "teste de formato", ttlSeconds: 3600 }, { maxTimeoutSeconds: 120 })
+    createInvoice({ payer: payer.address, payTo, amount: "10000", description: "teste de formato", ttlSeconds: 3600 }, { nowMs: Date.now(), maxTimeoutSeconds: 120 }),
+    Date.now()
   );
   const r = invoice.paymentRequirements;
   const authorization = {

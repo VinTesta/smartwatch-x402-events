@@ -1,4 +1,5 @@
-// Apoio dos testes: servidor em processo, token EIP-3009 falso e facilitator OFICIAL do x402 rodando local.
+// Apoio dos testes: app NestJS em processo (compilado em dist/) com os providers de infraestrutura
+// trocados, token EIP-3009 falso e facilitator OFICIAL do x402 rodando local.
 //
 // O facilitator é o ExactEvmScheme do @x402/evm (a mesma lógica do facilitator público): confere
 // assinatura (viem), destinatário, valor, janela de tempo, esquema, rede e domínio. Só a
@@ -8,11 +9,14 @@ const crypto = require("node:crypto");
 const { verifyTypedData, getAddress } = require("viem");
 const { privateKeyToAccount, generatePrivateKey } = require("viem/accounts");
 const { ExactEvmScheme } = require("@x402/evm/exact/facilitator");
-const { createServer } = require("../server.js");
-const { createApp } = require("../lib/app.js");
-const { createMemoryStore } = require("../lib/store.js");
-const { DOMAIN, TYPES } = require("../lib/invoice.js");
-const { encodeHeader } = require("../lib/x402.js");
+require("reflect-metadata");
+const { Test } = require("@nestjs/testing");
+const { AppModule } = require("../dist/app.module");
+const { configureApp } = require("../dist/bootstrap");
+const { APP_CONFIG, CLOCK, INVOICE_STORE, FACILITATOR, CHAIN_READER, NOTIFIER } = require("../dist/common/tokens");
+const { MemoryInvoiceStore } = require("../dist/store/memory.store");
+const { DOMAIN, TYPES } = require("../dist/token/token");
+const { encodeHeader } = require("../dist/x402/x402");
 
 const API_KEY = "chave-de-teste-do-lojista";
 const FACILITATOR_ADDRESS = "0x000000000000000000000000000000000000fAc1";
@@ -97,6 +101,7 @@ function createFakeUsdc() {
 function createLocalFacilitator(fakeUsdc) {
   const scheme = new ExactEvmScheme(fakeUsdc.signer);
   const facilitator = {
+    kind: "local",
     calls: { verify: 0, settle: 0 },
     override: {},
     async verify(payload, requirements) {
@@ -116,6 +121,7 @@ function createLocalFacilitator(fakeUsdc) {
 function createRecordingNotifier() {
   const sent = [];
   return {
+    enabled: true,
     sent,
     async invoiceCreated(invoice) {
       sent.push(invoice);
@@ -124,31 +130,26 @@ function createRecordingNotifier() {
   };
 }
 
-/** Sobe o servidor com dependências falsas numa porta livre. */
+/** Sobe o app Nest com dependências falsas numa porta livre (os módulos e controllers são os reais). */
 async function startTestServer({ now, config = {}, withChain = true } = {}) {
   const fakeUsdc = createFakeUsdc();
   const facilitator = createLocalFacilitator(fakeUsdc);
   const notifier = createRecordingNotifier();
-  const store = createMemoryStore();
-  const app = createApp({
-    store,
-    facilitator,
-    chain: withChain ? fakeUsdc.chain : null,
-    notifier,
-    config: { merchantApiKey: API_KEY, maxTimeoutSeconds: 120, ...config },
-    now,
-  });
-  const server = createServer(app);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  return {
-    base,
-    store,
-    fakeUsdc,
-    facilitator,
-    notifier,
-    close: () => new Promise((resolve) => server.close(resolve)),
-  };
+  const store = new MemoryInvoiceStore();
+  const appConfig = { merchantApiKey: API_KEY, maxTimeoutSeconds: 120, rpcUrl: "http://unused", ntfyUrl: "http://unused", isVercel: false, ...config };
+  const noChain = { findAuthorizationPayment: async () => ({ used: false }) };
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG).useValue(appConfig)
+    .overrideProvider(CLOCK).useValue({ now: now || (() => Date.now()) })
+    .overrideProvider(INVOICE_STORE).useValue(store)
+    .overrideProvider(FACILITATOR).useValue(facilitator)
+    .overrideProvider(CHAIN_READER).useValue(withChain ? fakeUsdc.chain : noChain)
+    .overrideProvider(NOTIFIER).useValue(notifier)
+    .compile();
+  const app = configureApp(moduleRef.createNestApplication({ bodyParser: false, logger: false }));
+  await app.listen(0, "127.0.0.1");
+  const base = `http://127.0.0.1:${app.getHttpServer().address().port}`;
+  return { base, store, fakeUsdc, facilitator, notifier, close: () => app.close() };
 }
 
 function newWallet() {

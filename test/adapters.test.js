@@ -1,11 +1,17 @@
-// Clientes externos com fetch falso: facilitator HTTP e notificador ntfy. E o id da rota na Vercel.
+// Clientes externos com fetch falso (facilitator HTTP, ntfy), configuração e a entrada da Vercel.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createFacilitatorClient, FacilitatorError } = require("../lib/facilitator.js");
-const { createNotifier, notificationText } = require("../lib/notify.js");
-const { paymentIdFrom } = require("../lib/app.js");
-const { storeFromEnv } = require("../lib/store.js");
+const http = require("node:http");
+const { HttpFacilitator } = require("../dist/facilitator/http.facilitator");
+const { FacilitatorError } = require("../dist/facilitator/facilitator");
+const { NtfyNotifier, DisabledNotifier, notificationText } = require("../dist/notifications/notifier");
+const { loadConfig } = require("../dist/config/app-config");
+const { storeFromConfig } = require("../dist/store/store.module");
 const { startTestServer } = require("./helpers.js");
+
+const createFacilitatorClient = ({ url = "https://x402.org/facilitator", fetchImpl }) => new HttpFacilitator(url, fetchImpl);
+const createNotifier = ({ topic, fetchImpl }) => (topic ? new NtfyNotifier("https://ntfy.sh", topic, fetchImpl) : new DisabledNotifier());
+const storeFromEnv = (env) => storeFromConfig(loadConfig(env));
 
 test("facilitator HTTP: mesmo corpo do cliente oficial; recusa com status != 200 ainda é resposta", async () => {
   const calls = [];
@@ -63,11 +69,36 @@ test("ntfy: publica em JSON (UTF-8), sem endereço nem id no texto; sem tópico 
   assert.deepEqual(await failing.invoiceCreated(inv), { sent: false, reason: "offline" });
 });
 
-test("id da rota de pagamento: rewrite da Vercel (req.query), caminho ou ?id=", () => {
-  const id = "0x" + "a".repeat(64);
-  assert.equal(paymentIdFrom({ query: { id }, url: "/api/invoice-payment" }), id);
-  assert.equal(paymentIdFrom({ url: `/invoice/${id}/payment/` }), id);
-  assert.equal(paymentIdFrom({ url: `/api/invoice-payment?id=${id}` }), id);
+test("entrada da Vercel (dist/serverless): o handler serve as rotas do app Nest", async (t) => {
+  const { handler } = require("../dist/serverless");
+  const server = http.createServer((req, res) => handler(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const health = await fetch(base + "/health");
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).network, "eip155:11155111");
+  const list = await fetch(base + "/invoice");
+  assert.equal(list.status, 400);
+  const missing = await fetch(base + "/invoice/0x" + "ab".repeat(32) + "/payment/", { method: "POST" });
+  assert.equal(missing.status, 404);
+});
+
+test("entrada da Vercel: restaura o caminho original quando a função recebe /api/nest?__path=", async () => {
+  const { restoreOriginalUrl } = require("../dist/serverless");
+  const id = "0x" + "ab".repeat(32);
+  const cases = [
+    ["/api/nest?__path=invoice&payer=0x1&status=pending", "/invoice?payer=0x1&status=pending"],
+    [`/api/nest?__path=invoice/${id}/payment`, `/invoice/${id}/payment`],
+    ["/api/nest?__path=", "/"],
+    ["/invoice?payer=0x1&__path=invoice", "/invoice?payer=0x1"], // a plataforma já entregou o original
+    ["/health", "/health"],
+  ];
+  for (const [input, expected] of cases) {
+    const req = { url: input };
+    restoreOriginalUrl(req);
+    assert.equal(req.url, expected, input);
+  }
 });
 
 test("Upstash: aceita os nomes com prefixo que a integração da Vercel cria", () => {

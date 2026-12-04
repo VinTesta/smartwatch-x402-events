@@ -3,7 +3,10 @@
 // ZREVRANGE, DEL), no formato da API REST do Upstash: POST <url> com ["CMD", ...args] -> { result }.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createMemoryStore, createUpstashStore } = require("../lib/store.js");
+const { MemoryInvoiceStore } = require("../dist/store/memory.store");
+const { UpstashInvoiceStore } = require("../dist/store/upstash.store");
+const createMemoryStore = () => new MemoryInvoiceStore();
+const createUpstashStore = ({ url, token, fetchImpl }) => new UpstashInvoiceStore(url, token, "x402:", fetchImpl);
 
 function fakeUpstashFetch(token) {
   const kv = new Map();

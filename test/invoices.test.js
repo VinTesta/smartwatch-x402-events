@@ -3,8 +3,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { getAddress } = require("viem");
 const { startTestServer, newWallet, createInvoiceVia, API_KEY } = require("./helpers.js");
-const { invoiceId } = require("../lib/invoices.js");
-const { DOMAIN } = require("../lib/invoice.js");
+const { invoiceId } = require("../dist/invoices/invoice.model");
+const { DOMAIN } = require("../dist/token/token");
 const { PaymentRequirementsV2Schema } = require("@x402/core/schemas");
 
 test("POST /invoice", async (t) => {
