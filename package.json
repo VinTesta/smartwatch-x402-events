@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "npm run build && node --env-file-if-exists=.env dist/main.js",
     "test": "npm run build && node --test \"test/*.test.js\"",
-    "vercel-build": "npm run build"
+    "vercel-build": "npm run build && node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').writeFileSync('public/robots.txt','User-agent: *\\\\nDisallow: /\\\\n')\""
   },
   "dependencies": {
     "@nestjs/common": "11.2.12",
@@ -25,5 +25,8 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.15.0",
     "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
